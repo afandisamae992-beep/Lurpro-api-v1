@@ -1,0 +1,62 @@
+# lurpro.dev platform
+
+A runnable Node.js 22 + SQLite starter for a Lua script management and licensing service.
+
+## Included
+- Email/password registration and login (bcrypt password hashes, signed JWT sessions)
+- Per-user script CRUD
+- License key creation, revocation, expiry field and per-key device activation limit
+- Public license verification endpoint
+- Authenticated raw script endpoint
+- Admin summary, user list and audit log API
+- Rate limiting, Helmet security headers, SQLite persistence, Docker setup
+- Responsive starter dashboard
+
+## Run locally
+1. Use Node.js 22.x (the Vercel project runtime is pinned to 22.x).
+2. Copy `.env.example` to `.env`.
+3. Set a unique `JWT_SECRET` (at least 32 characters) and change `ADMIN_PASSWORD`.
+4. Run `npm install`.
+5. Run `npm start`.
+6. Open http://localhost:3000.
+
+The first account created is a normal user. To create an admin, register an account, then run:
+```sql
+UPDATE users SET role='admin' WHERE email='your-email@example.com';
+```
+against `data/lurpro.sqlite` using a SQLite client.
+
+## API
+- `POST /api/auth/register` `{email,password}`
+- `POST /api/auth/login` `{email,password}`
+- `GET /api/me`
+- `GET /api/scripts`
+- `POST /api/scripts` `{name,source}`
+- `GET /api/scripts/:id`
+- `PUT /api/scripts/:id` `{name,source}`
+- `DELETE /api/scripts/:id`
+- `POST /api/obfuscate` `{source}` (format cleanup only)
+- `GET /api/licenses`
+- `POST /api/licenses` `{scriptId?,maxDevices?,expiresAt?}` (raw key returned once)
+- `PATCH /api/licenses/:id` `{status:"active"|"revoked"}`
+- `DELETE /api/licenses/:id`
+- `POST /api/license/verify` `{key,deviceId}`
+- `GET /raw/:id?key=...&deviceId=...`
+- `GET /api/admin/summary` (admin)
+- `GET /api/admin/users` (admin)
+- `GET /api/admin/audit` (admin)
+
+## Important implementation notes
+- The obfuscator endpoint intentionally performs only whitespace cleanup. It does not claim to provide strong obfuscation or cryptographic secrecy. A real Lua parser/transform pipeline should be integrated and tested against the exact Lua dialect you target.
+- Device IDs are pseudonymous client-provided values, not hardware attestation. A modified client can spoof them. For stronger enforcement, add signed client attestations or platform-specific identity.
+- The `/raw` endpoint uses query-string credentials for loader compatibility; URLs can be logged by proxies. For production, prefer a short-lived signed token exchange and keep secrets out of logs.
+- Set HTTPS at a reverse proxy, configure backups, CORS allowlists, SMTP/email verification, password reset, monitoring, and database migrations before public launch.
+- The starter dashboard is intentionally small; API endpoints are complete for the included operations, while advanced admin UI and billing are not included.
+
+
+## Vercel build fix
+The supplied Vercel log shows Node.js `v26.15` compiling `better-sqlite3` through `node-gyp` and failing in the native C++ build. This revision pins the project to Node.js `22.x` using `package.json` and `.nvmrc`, and includes a `vercel.json` Node function configuration.
+
+In Vercel Project Settings → General → Node.js Version, select **22.x** as well, then redeploy with a fresh build cache. This addresses the specific Node 26 native-addon build failure shown in the screenshot.
+
+SQLite files on Vercel serverless functions are not durable shared storage. For a real multi-user production deployment, move the database to a hosted service such as Neon/Postgres and adapt the data layer before relying on persistent accounts, scripts, or licenses.
