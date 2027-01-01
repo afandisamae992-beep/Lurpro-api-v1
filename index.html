@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>lurpro.dev</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ background:#090c15;
+ color:#eef2ff;
+ font:14px system-ui;
+}
+header{
+ height:68px;
+ border-bottom:1px solid #263047;
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ padding:0 max(22px,calc((100vw - 1100px)/2));
+}
+.brand{font-size:21px;font-weight:850}
+.brand i{color:#a78bfa;font-style:normal}
+.wrap{max-width:1100px;margin:38px auto;padding:0 22px}
+.hero{
+ padding:32px;
+ border:1px solid #29334a;
+ border-radius:18px;
+ background:radial-gradient(ellipse at 85% 0,#34245f,transparent 55%),#111827;
+}
+.tag{color:#a78bfa;font-weight:800;letter-spacing:2px;font-size:11px}
+h1{font-size:36px;margin:10px 0}
+p{color:#9aa8c2;line-height:1.6}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+.card{background:#111827;border:1px solid #263047;border-radius:13px;padding:19px}
+.card h3{margin:0 0 8px}
+button{
+ background:#8054ef;
+ border:0;border-radius:8px;
+ color:white;font-weight:700;
+ padding:10px 15px;cursor:pointer
+}
+.secondary{background:#222d43}
+.auth{
+ max-width:420px;margin:24px auto;
+ background:#111827;border:1px solid #263047;
+ padding:22px;border-radius:14px
+}
+.auth input{
+ display:block;width:100%;padding:12px;
+ margin:9px 0 13px;
+ background:#090e19;border:1px solid #303c55;
+ border-radius:8px;color:white
+}
+.muted{font-size:12px;color:#8190aa}
+.out{white-space:pre-wrap;color:#a8f0d7;font:12px monospace;margin-top:10px}
+@media(max-width:700px){
+ .grid{grid-template-columns:1fr}
+ h1{font-size:28px}
+}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="brand">lurpro<i>.dev</i></div>
+ <div>
+  <button class="secondary" onclick="showAuth('login')">Sign in</button>
+  <button onclick="showAuth('register')">Create account</button>
+ </div>
+</header>
+
+<div class="wrap">
+
+<section class="hero">
+ <div class="tag">LUA SCRIPT MANAGEMENT & ACCESS CONTROL</div>
+ <h1>Protect. Manage. Deploy.</h1>
+ <p>Manage Lua scripts, issue license keys, and serve versioned scripts through an API from one workspace.</p>
+ <button onclick="showAuth('register')">Get started</button>
+</section>
+
+<div class="grid">
+ <div class="card">
+  <h3>Script library</h3>
+  <p>Store and version your Lua source with authenticated APIs.</p>
+ </div>
+ <div class="card">
+  <h3>License management</h3>
+  <p>Issue, revoke and verify keys with device limits.</p>
+ </div>
+ <div class="card">
+  <h3>Hosted loader API</h3>
+  <p>Serve scripts from a controlled endpoint after license verification.</p>
+ </div>
+</div>
+
+<section class="auth" id="auth" style="display:none">
+ <h2 id="authTitle">Sign in</h2>
+ <form id="authForm">
+  <label>Email</label>
+  <input id="email" type="email" required autocomplete="email">
+  <label>Password</label>
+  <input id="password" type="password" minlength="10" required autocomplete="current-password">
+  <button id="authButton">Sign in</button>
+ </form>
+ <p class="muted" id="message"></p>
+</section>
+
+<section class="card" id="workspace" style="display:none;margin-top:20px">
+ <div style="display:flex;justify-content:space-between;align-items:center">
+  <h2>Workspace</h2>
+  <button class="secondary" onclick="logout()">Sign out</button>
+ </div>
+ <p id="who"></p>
+ <div class="grid">
+  <div class="card">
+   <h3>Scripts</h3>
+   <button onclick="newScript()">＋ Add script</button>
+   <div id="scripts"></div>
+  </div>
+  <div class="card">
+   <h3>License keys</h3>
+   <button onclick="newKey()">＋ Generate key</button>
+   <div id="keys"></div>
+  </div>
+  <div class="card">
+   <h3>API status</h3>
+   <div id="health" class="out">Checking…</div>
+  </div>
+ </div>
+</section>
+
+</div>
+
+<script>
+let token=localStorage.getItem('lurpro_token')||'';
+let mode='login';
+
+const el=id=>document.getElementById(id);
+
+async function api(url,opts={}){
+ let r=await fetch('/api'+url,{
+  ...opts,
+  headers:{
+   'Content-Type':'application/json',
+   ...(token?{Authorization:'Bearer '+token}:{}),
+   ...(opts.headers||{})
+  }
+ });
+ let d=await r.json().catch(()=>({error:'Unexpected response'}));
+ if(!r.ok)throw Error(d.error||'Request failed');
+ return d;
+}
+
+function showAuth(m){
+ mode=m;
+ el('auth').style.display='block';
+ el('authTitle').textContent=m==='login'?'Sign in':'Create account';
+ el('authButton').textContent=el('authTitle').textContent;
+ el('message').textContent='';
+ el('auth').scrollIntoView({behavior:'smooth'});
+}
+
+el('authForm').onsubmit=async e=>{
+ e.preventDefault();
+ try{
+  let d=await api('/auth/'+mode,{
+   method:'POST',
+   body:JSON.stringify({
+    email:el('email').value,
+    password:el('password').value
+   })
+  });
+  token=d.token;
+  localStorage.setItem('lurpro_token',token);
+  await loadWorkspace();
+ }catch(err){
+  el('message').textContent=err.message;
+ }
+};
+
+async function loadWorkspace(){
+ try{
+  let d=await api('/me');
+  el('auth').style.display='none';
+  el('workspace').style.display='block';
+  el('who').textContent='Signed in as '+d.user.email+' · '+d.user.role;
+
+  let h=await api('/health');
+  el('health').textContent=JSON.stringify(h);
+
+  let s=await api('/scripts');
+  el('scripts').innerHTML=s.scripts.map(x=>
+   '<p>'+safe(x.name)+' <span class="muted">v'+x.version+'</span></p>'
+  ).join('')||'<p class="muted">No scripts yet</p>';
+
+  let k=await api('/licenses');
+  el('keys').innerHTML=k.licenses.map(x=>
+   '<p>'+safe(x.key_hint)+' · '+safe(x.status)+'</p>'
+  ).join('')||'<p class="muted">No keys yet</p>';
+
+ }catch(e){
+  logout();
+ }
+}
+
+async function newScript(){
+ let name=prompt('Script name');
+ if(!name)return;
+ let source=prompt('Paste Lua source');
+ if(!source)return;
+
+ try{
+  await api('/scripts',{
+   method:'POST',
+   body:JSON.stringify({name,source})
+  });
+  loadWorkspace();
+ }catch(e){
+  alert(e.message);
+ }
+}
+
+async function newKey(){
+ try{
+  let d=await api('/licenses',{
+   method:'POST',
+   body:JSON.stringify({maxDevices:1})
+  });
+  alert('Save this key now. It is shown once:\n'+d.key);
+  loadWorkspace();
+ }catch(e){
+  alert(e.message);
+ }
+}
+
+function logout(){
+ token='';
+ localStorage.removeItem('lurpro_token');
+ el('workspace').style.display='none';
+ showAuth('login');
+}
+
+function safe(s){
+ return String(s).replace(/[&<>"']/g,c=>({
+  '&':'&amp;',
+  '<':'&lt;',
+  '>':'&gt;',
+  '"':'&quot;',
+  "'":'&#39;'
+ }[c]));
+}
+
+if(token)loadWorkspace();
+</script>
+
+</body>
+</html>
